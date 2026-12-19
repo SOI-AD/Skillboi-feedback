@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FDP Voice Feedback</title>
+<script>
+  // ---- Open in Chrome (Android) / proper browser ----
+  (function () {
+    var ua = navigator.userAgent;
+    var isAndroid = /Android/i.test(ua);
+    var isIOS = /iPhone|iPad|iPod/i.test(ua);
+    var inApp = /; wv\)|WhatsApp|FBAN|FBAV|Instagram|Line\/|Telegram/i.test(ua);
+    var isRealChrome = /Chrome\//.test(ua) && !/; wv\)|SamsungBrowser|EdgA|OPR|YaBrowser|UCBrowser|MiuiBrowser/i.test(ua);
+
+    if (isAndroid && (inApp || !isRealChrome)) {
+      var url = location.host + location.pathname + location.search;
+      location.href = 'intent://' + url + '#Intent;scheme=https;package=com.android.chrome;' +
+        'S.browser_fallback_url=' + encodeURIComponent(location.href) + ';end';
+    }
+    window.__iosInApp = isIOS && inApp;
+  })();
+</script>
+<style>
+  body{font-family:system-ui,Arial,sans-serif;background:#f4f5f9;margin:0;padding:16px;color:#1d2330}
+  .card{max-width:460px;margin:0 auto;background:#fff;border-radius:14px;padding:22px;box-shadow:0 2px 10px rgba(0,0,0,.07)}
+  h1{font-size:20px;margin:0 0 4px}
+  p.sub{color:#5a6275;margin:0 0 14px;font-size:14px;line-height:1.45}
+  .note{background:#eef3ff;border-radius:8px;padding:10px 12px;font-size:13px;color:#2a3c6b;line-height:1.45}
+  .warn{background:#fff4e5;color:#7a4b00;border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:12px;display:none}
+  label{font-size:14px;font-weight:600;display:block;margin:12px 0 6px}
+  input{width:100%;box-sizing:border-box;padding:11px;border:1px solid #cfd4de;border-radius:8px;font-size:16px}
+  .rec{display:flex;flex-direction:column;align-items:center;margin:22px 0 10px}
+  #recBtn{width:84px;height:84px;border-radius:50%;border:none;background:#e5484d;color:#fff;font-size:15px;font-weight:700}
+  #recBtn.on{background:#1d2330;animation:p 1.2s infinite}
+  @keyframes p{50%{transform:scale(1.06)}}
+  #timer{margin-top:10px;font-variant-numeric:tabular-nums;color:#5a6275;text-align:center}
+  audio{width:100%;margin-top:12px;display:none}
+  .btn{width:100%;padding:13px;border:none;border-radius:8px;font-size:16px;font-weight:600;margin-top:10px}
+  #submitBtn{background:#2f5fd0;color:#fff}
+  #submitBtn:disabled{background:#a9b6d6}
+  #redoBtn{background:#eef0f5;color:#1d2330;display:none}
+  #msg{margin-top:14px;font-size:14px;text-align:center}
+  .err{color:#c62828}.ok{color:#1b7f3b}
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="warn" id="iosWarn">For the microphone to work, tap the <b>•••</b> menu and choose <b>Open in Safari</b> or <b>Open in Chrome</b>.</div>
+  <h1>FDP Voice Feedback</h1>
+  <p class="sub">SkillBio FDP 2026 – Syllabus to Classroom<br>
+    We hope the sessions helped you upskill in teaching AI, Machine Learning, EDA and Business Intelligence.
+    Please share your feedback as a voice note.</p>
+  <div class="note">🎙️ Please record for <b>at least 30 seconds</b>.<br>
+    🔁 You can submit <b>more than once</b> – we will take your best recording.</div>
+
+  <label for="name">Name</label>
+  <input id="name" placeholder="Your name" autocomplete="name">
+  <label for="email">Email address</label>
+  <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
+  <label for="dept">Department</label>
+  <input id="dept" placeholder="e.g. AIDS">
+
+  <div class="rec">
+    <button id="recBtn">Record</button>
+    <div id="timer">Tap to start recording</div>
+  </div>
+  <audio id="player" controls></audio>
+  <button class="btn" id="redoBtn">Record again</button>
+  <button class="btn" id="submitBtn" disabled>Submit</button>
+  <div id="msg"></div>
+</div>
+
+<script>
+  // ===== Paste your Apps Script /exec URL here =====
+  var API_URL = 'https://script.google.com/macros/s/AKfycbzpDGCko5lcnSc5Y6O2jCS6Tk9rkfG0DMNp9NYAEKH9hShnnu6Kdd9upLENT8nSam57/exec';
+  var MIN_SECONDS = 30;
+
+  if (window.__iosInApp) document.getElementById('iosWarn').style.display = 'block';
+
+  var rec, chunks = [], blob = null, secs = 0, tick, stream;
+  var recBtn = document.getElementById('recBtn'), timer = document.getElementById('timer'),
+      player = document.getElementById('player'), submitBtn = document.getElementById('submitBtn'),
+      redoBtn = document.getElementById('redoBtn'), msg = document.getElementById('msg');
+
+  function show(t, c) { msg.textContent = t; msg.className = c || ''; }
+  function fmt(s) { return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+
+  recBtn.onclick = function () { if (rec && rec.state === 'recording') stop(); else start(); };
+  redoBtn.onclick = resetRecording;
+
+  function resetRecording() {
+    blob = null; player.style.display = 'none'; redoBtn.style.display = 'none';
+    submitBtn.disabled = true; recBtn.style.display = '';
+    timer.textContent = 'Tap to start recording';
+  }
+
+  function start() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      show('This browser cannot record. Please open the link in Chrome or Safari.', 'err'); return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+      stream = s; chunks = []; rec = new MediaRecorder(s);
+      rec.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        player.src = URL.createObjectURL(blob); player.style.display = 'block';
+        redoBtn.style.display = 'block'; recBtn.style.display = 'none';
+        if (secs < MIN_SECONDS) {
+          submitBtn.disabled = true;
+          show('Your recording is ' + secs + ' seconds. Please record at least 30 seconds.', 'err');
+        } else {
+          submitBtn.disabled = false; show('');
+        }
+      };
+      rec.start(); secs = 0;
+      recBtn.textContent = 'Stop'; recBtn.classList.add('on'); show('');
+      timer.textContent = 'Recording 0:00 (min 0:30)';
+      tick = setInterval(function () {
+        secs++;
+        timer.textContent = 'Recording ' + fmt(secs) + (secs < MIN_SECONDS ? ' (min 0:30)' : ' ✓');
+      }, 1000);
+    }).catch(function () {
+      show('Microphone access was blocked. Please allow the microphone for this site and try again.', 'err');
+    });
+  }
+
+  function stop() {
+    clearInterval(tick); rec.stop();
+    recBtn.textContent = 'Record'; recBtn.classList.remove('on');
+    timer.textContent = 'Recorded ' + fmt(secs) + ' – listen below';
+  }
+
+  submitBtn.onclick = function () {
+    var n = document.getElementById('name').value.trim(),
+        em = document.getElementById('email').value.trim(),
+        d = document.getElementById('dept').value.trim();
+    if (!n || !em || !d) { show('Please enter your name, email and department.', 'err'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { show('Please enter a valid email address.', 'err'); return; }
+    if (!blob || secs < MIN_SECONDS) { show('Please record at least 30 seconds.', 'err'); return; }
+
+    submitBtn.disabled = true; submitBtn.textContent = 'Uploading...'; show('');
+    var r = new FileReader();
+    r.onloadend = function () {
+      fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ name: n, email: em, dept: d, duration: secs,
+                               mimeType: blob.type, audio: r.result.split(',')[1] })
+      }).then(function (res) { return res.json(); }).then(function (out) {
+        if (!out.ok) throw new Error(out.error || 'Upload failed');
+        submitBtn.textContent = 'Submit';
+        resetRecording();
+        show('✅ Thank you, ' + n + '! Your feedback is received. You can record and submit again if you like – we will take your best one.', 'ok');
+      }).catch(function (e) {
+        show('Upload failed: ' + e.message + '. Please try again.', 'err');
+        submitBtn.disabled = false; submitBtn.textContent = 'Submit';
+      });
+    };
+    r.readAsDataURL(blob);
+  };
+</script>
+</body>
+</html>
