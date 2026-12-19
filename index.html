@@ -42,6 +42,8 @@
   #redoBtn{background:#eef0f5;color:#1d2330;display:none}
   #msg{margin-top:14px;font-size:14px;text-align:center}
   .err{color:#c62828}.ok{color:#1b7f3b}
+  .req{color:#c62828}
+  input.bad{border-color:#c62828}
 </style>
 </head>
 <body>
@@ -51,15 +53,14 @@
   <p class="sub">SkillBio FDP 2026 – Syllabus to Classroom<br>
     We hope the sessions helped you upskill in teaching AI, Machine Learning, EDA and Business Intelligence.
     Please share your feedback as a voice note.</p>
-  <div class="note">🎙️ Please record for <b>at least 30 seconds</b>.<br>
-    🔁 You can submit <b>more than once</b> – we will take your best recording.</div>
+  <div class="note">🔁 You can submit <b>more than once</b> – we will take your best recording.</div>
 
-  <label for="name">Name</label>
-  <input id="name" placeholder="Your name" autocomplete="name">
-  <label for="email">Email address</label>
-  <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
-  <label for="dept">Department</label>
-  <input id="dept" placeholder="e.g. AIDS">
+  <label for="name">Name <span class="req">*</span></label>
+  <input id="name" placeholder="Your name" autocomplete="name" required>
+  <label for="email">Email address <span class="req">*</span></label>
+  <input id="email" type="email" placeholder="you@example.com" autocomplete="email" required>
+  <label for="dept">Department <span class="req">*</span></label>
+  <input id="dept" placeholder="e.g. AIDS" required>
 
   <div class="rec">
     <button id="recBtn">Record</button>
@@ -74,7 +75,6 @@
 <script>
   // ===== Paste your Apps Script /exec URL here =====
   var API_URL = 'https://script.google.com/macros/s/AKfycbzpDGCko5lcnSc5Y6O2jCS6Tk9rkfG0DMNp9NYAEKH9hShnnu6Kdd9upLENT8nSam57/exec';
-  var MIN_SECONDS = 30;
 
   if (window.__iosInApp) document.getElementById('iosWarn').style.display = 'block';
 
@@ -107,19 +107,14 @@
         blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
         player.src = URL.createObjectURL(blob); player.style.display = 'block';
         redoBtn.style.display = 'block'; recBtn.style.display = 'none';
-        if (secs < MIN_SECONDS) {
-          submitBtn.disabled = true;
-          show('Your recording is ' + secs + ' seconds. Please record at least 30 seconds.', 'err');
-        } else {
-          submitBtn.disabled = false; show('');
-        }
+        submitBtn.disabled = false; show('');
       };
       rec.start(); secs = 0;
       recBtn.textContent = 'Stop'; recBtn.classList.add('on'); show('');
-      timer.textContent = 'Recording 0:00 (min 0:30)';
+      timer.textContent = 'Recording 0:00';
       tick = setInterval(function () {
         secs++;
-        timer.textContent = 'Recording ' + fmt(secs) + (secs < MIN_SECONDS ? ' (min 0:30)' : ' ✓');
+        timer.textContent = 'Recording ' + fmt(secs);
       }, 1000);
     }).catch(function () {
       show('Microphone access was blocked. Please allow the microphone for this site and try again.', 'err');
@@ -136,9 +131,15 @@
     var n = document.getElementById('name').value.trim(),
         em = document.getElementById('email').value.trim(),
         d = document.getElementById('dept').value.trim();
-    if (!n || !em || !d) { show('Please enter your name, email and department.', 'err'); return; }
+    ['name','email','dept'].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.classList.toggle('bad', !el.value.trim());
+    });
+    if (!n) { show('Please enter your name.', 'err'); document.getElementById('name').focus(); return; }
+    if (!em) { show('Please enter your email address.', 'err'); document.getElementById('email').focus(); return; }
+    if (!d) { show('Please enter your department.', 'err'); document.getElementById('dept').focus(); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { show('Please enter a valid email address.', 'err'); return; }
-    if (!blob || secs < MIN_SECONDS) { show('Please record at least 30 seconds.', 'err'); return; }
+    if (!blob) { show('Please record your feedback first.', 'err'); return; }
 
     submitBtn.disabled = true; submitBtn.textContent = 'Uploading...'; show('');
     var r = new FileReader();
